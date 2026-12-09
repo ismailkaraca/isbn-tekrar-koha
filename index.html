@@ -409,6 +409,9 @@
     background: #1d4ed8;
     color: #fff;
   }
+  .btn-review { background:#fffbeb; color:#92400e; border-color:#fcd34d; font-weight:600; }
+  .btn-review:hover:not(:disabled) { background:#fef3c7; }
+  .review-feedback { flex-basis:100%; font-size:.85rem; color:#334155; }
   .review-cell { min-width: 244px; }
   .review-card { display:flex; flex-direction:column; gap:6px; padding:7px; background:#f8fafc; border:1px solid var(--border); border-radius:8px; margin:3px 0; }
   .review-card select, .review-card textarea { width:100%; min-width:210px; font:inherit; font-size:.84rem; border:1px solid #cbd5e1; border-radius:6px; background:#fff; padding:6px 8px; color:var(--text); }
@@ -473,6 +476,9 @@
     <div class="btn-group">
       <button class="btn-primary-soft" id="btnSelectAllDup" onclick="selectAllDuplicates()">Tüm Tekrarları Seç (0)</button>
       <button id="btnSelectExtraDup" onclick="selectExtraDuplicates()" title="Her tekrarlayan ISBN grubundan ilk kaydı bırakır, fazladan tekrar edenleri seçer">Fazla Tekrarları Seç / İlkini Koru (0)</button>
+      <button type="button" class="btn-success" id="btnBulkAccept" onclick="applySelectedReview('accepted')" disabled>Seçilenleri Kabul Et</button>
+      <button type="button" class="btn-review" id="btnBulkReview" onclick="applySelectedReview('review')" disabled>İncelemeye Al</button>
+      <button type="button" class="btn-outline-danger" id="btnBulkReject" onclick="applySelectedReview('rejected')" disabled>Reddet</button>
       <button onclick="clearSelection()" id="btnClearSel" disabled>Seçimi Temizle</button>
       <button class="btn-danger" onclick="deleteSelected()" id="btnDeleteSel" disabled>Seçilenleri Sil (0)</button>
       <button onclick="undoDelete()" id="btnUndo" disabled>Son Silmeyi Geri Al</button>
@@ -480,6 +486,7 @@
     </div>
   </div>
 
+  <p id="bulkReviewFeedback" class="review-feedback" role="status" aria-live="polite" hidden></p>
   <p id="reviewStorageWarning" class="review-storage-warning" hidden>Değerlendirmeler tarayıcıda kalıcı olarak kaydedilemedi. Çalışmanızı kaybetmemek için Excel çıktısı alın.</p>
   <div class="table-wrap">
     <table>
@@ -606,6 +613,28 @@ function renderReviewCell(targets) {
       REVIEW_OPTIONS.map(([key,name])=>'<option value="'+key+'"'+(key===value.status?' selected':'')+'>'+escapeHtml(name)+'</option>').join('')+
       '</select><textarea class="review-note" aria-label="Talep / katalog notu" data-review-uid="'+safeUid+'" rows="1" placeholder="Talep / katalog notu ekle...">'+escapeHtml(value.note)+'</textarea></div>';
   }).join('');
+}
+function applySelectedReview(status) {
+  if (!['accepted','review','rejected'].includes(status) || selectedUidSet.size === 0) return;
+  let count = 0;
+  const activeUids = new Set(rawRecords.map(r => r._uid));
+  selectedUidSet.forEach(uid => {
+    if (!activeUids.has(uid)) return;
+    const record = reviewRecordsByUid.get(uid);
+    const key = reviewKeysByUid.get(uid);
+    if (!record || !key) return;
+    const value = getReview(record);
+    reviews[key] = {status, note:value.note};
+    count++;
+  });
+  if (!count) return;
+  persistReviews();
+  renderTable();
+  updateActionButtons();
+  const label = REVIEW_OPTIONS.find(([key]) => key === status)[1];
+  const feedback = document.getElementById('bulkReviewFeedback');
+  feedback.textContent = count.toLocaleString('tr-TR') + ' kaydın değerlendirmesi güncellendi: ' + label;
+  feedback.hidden = false;
 }
 function handleReviewEdit(event) {
   const el=event.target;
@@ -941,6 +970,11 @@ function updateActionButtons() {
   btnDel.textContent = `Seçilenleri Sil (${selCount})`;
   btnDel.disabled = selCount === 0;
 
+  [['btnBulkAccept','Seçilenleri Kabul Et'],['btnBulkReview','İncelemeye Al'],['btnBulkReject','Reddet']].forEach(([id,label])=>{
+    const button = document.getElementById(id);
+    button.disabled = selCount === 0;
+    button.textContent = label + ' (' + selCount + ')';
+  });
   document.getElementById('btnClearSel').disabled = selCount === 0;
   document.getElementById('btnUndo').disabled = undoStack.length === 0;
   document.getElementById('btnReset').disabled = rawRecords.length === originalRecords.length && undoStack.length === 0;

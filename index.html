@@ -409,6 +409,15 @@
     background: #1d4ed8;
     color: #fff;
   }
+  .review-cell { min-width: 244px; }
+  .review-card { display:flex; flex-direction:column; gap:6px; padding:7px; background:#f8fafc; border:1px solid var(--border); border-radius:8px; margin:3px 0; }
+  .review-card select, .review-card textarea { width:100%; min-width:210px; font:inherit; font-size:.84rem; border:1px solid #cbd5e1; border-radius:6px; background:#fff; padding:6px 8px; color:var(--text); }
+  .review-card textarea { min-height:32px; resize:vertical; }
+  .review-card select[data-state="accepted"] { color:#047857; border-color:#a7f3d0; }
+  .review-card select[data-state="review"] { color:#92400e; border-color:#fcd34d; }
+  .review-card select[data-state="rejected"] { color:#b91c1c; border-color:#fecaca; }
+  .review-id { font-size:.75rem; font-weight:600; color:var(--muted); overflow-wrap:anywhere; }
+  .review-storage-warning { margin:8px 0; color:#b45309; font-size:.85rem; }
   .pagination {
     display: flex;
     justify-content: space-between;
@@ -471,6 +480,7 @@
     </div>
   </div>
 
+  <p id="reviewStorageWarning" class="review-storage-warning" hidden>Değerlendirmeler tarayıcıda kalıcı olarak kaydedilemedi. Çalışmanızı kaybetmemek için Excel çıktısı alın.</p>
   <div class="table-wrap">
     <table>
       <thead>
@@ -486,6 +496,7 @@
           <th class="sortable" data-sort="tarih" onclick="sortByColumn('tarih')">Tarih<span class="sort-ind">⇅</span></th>
           <th class="sortable" data-sort="il" onclick="sortByColumn('il')">İl<span class="sort-ind">⇅</span></th>
           <th class="sortable" data-sort="kutuphane" onclick="sortByColumn('kutuphane')">Şube / Kütüphane<span class="sort-ind">⇅</span></th>
+          <th style="min-width:244px;">Talep Değerlendirme / Not</th>
           <th style="width:70px;">İşlem</th>
         </tr>
       </thead>
@@ -521,6 +532,100 @@ let sortDir = 'desc';
 let currentPage = 1;
 const PAGE_SIZE = 100;
 
+const REVIEW_STORAGE_KEY = 'isbn-tekrar-koha:reviews:v1';
+const REVIEW_OPTIONS = [
+  ['pending', 'Bekleyen'],
+  ['accepted', '✓ Kabul / Uygun'],
+  ['review', '◐ İnceleme / Düzeltme'],
+  ['rejected', '× Red / Mükerrer']
+];
+let reviews = Object.create(null);
+let reviewKeysByUid = new Map();
+let reviewRecordsByUid = new Map();
+function showReviewStorageWarning() {
+  document.getElementById('reviewStorageWarning').hidden = false;
+}
+try {
+  const stored = JSON.parse(localStorage.getItem(REVIEW_STORAGE_KEY) || '{}');
+  if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+    Object.assign(reviews, stored);
+  }
+} catch (error) { showReviewStorageWarning(); }
+function normalizeReviewStatus(value) {
+  const v = String(value ?? '').trim();
+  const option = REVIEW_OPTIONS.find(([key,label]) => key === v || label === v || label.replace(/^[✓◐×]\s*/, '') === v);
+  return option ? option[0] : 'pending';
+}
+function getReview(record) {
+  const value = reviews[record._reviewKey];
+  return { status:normalizeReviewStatus(value?.status), note:String(value?.note ?? '') };
+}
+function persistReviews() {
+  try { localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(reviews)); }
+  catch (error) { showReviewStorageWarning(); }
+}
+function assignReviewKeys(records) {
+  const counts = new Map();
+  const occurrences = new Map();
+  let imported = false;
+  reviewKeysByUid = new Map();
+  reviewRecordsByUid = new Map();
+  records.forEach(r => {
+    const id = String(r.id ?? '').trim();
+    if (id) counts.set(id,(counts.get(id)||0)+1);
+  });
+  records.forEach(r => {
+    const id = String(r.id ?? '').trim();
+    const fingerprint = JSON.stringify([r.isbn,r.ad,r.tarih,r.kutuphane,r.baski,r.yil,r.dewey].map(v=>String(v??'').trim()));
+    const base = id && counts.get(id) === 1 ? 'id:'+id : 'record:'+JSON.stringify([id,fingerprint]);
+    const n = (occurrences.get(base)||0)+1;
+    occurrences.set(base,n);
+    r._reviewKey = JSON.stringify([base,n]);
+    reviewKeysByUid.set(r._uid,r._reviewKey);
+    reviewRecordsByUid.set(r._uid,r);
+    if (r._importReviewStatus !== undefined || r._importReviewNote !== undefined) {
+      const existing = getReview(r);
+      reviews[r._reviewKey] = {
+        status:r._importReviewStatus === undefined ? existing.status : normalizeReviewStatus(r._importReviewStatus),
+        note:r._importReviewNote === undefined ? existing.note : String(r._importReviewNote ?? '')
+      };
+      imported = true;
+    }
+  });
+  if (imported) persistReviews();
+}
+function renderReviewCell(targets) {
+  return targets.map(uid => {
+    const record = reviewRecordsByUid.get(uid);
+    if (!record) return '';
+    const value = getReview(record);
+    const safeUid = escapeHtml(uid);
+    const label = targets.length > 1 ? '<span class="review-id">ID: '+escapeHtml(record.id || '—')+' · '+escapeHtml(record.kutuphane || '')+'</span>' : '';
+    return '<div class="review-card">'+label+
+      '<select aria-label="Talep değerlendirme" class="review-status" data-review-uid="'+safeUid+'" data-state="'+value.status+'">'+
+      REVIEW_OPTIONS.map(([key,name])=>'<option value="'+key+'"'+(key===value.status?' selected':'')+'>'+escapeHtml(name)+'</option>').join('')+
+      '</select><textarea class="review-note" aria-label="Talep / katalog notu" data-review-uid="'+safeUid+'" rows="1" placeholder="Talep / katalog notu ekle...">'+escapeHtml(value.note)+'</textarea></div>';
+  }).join('');
+}
+function handleReviewEdit(event) {
+  const el=event.target;
+  if (!el.matches('.review-status, .review-note')) return;
+  const key=reviewKeysByUid.get(el.dataset.reviewUid);
+  if (!key) return;
+  const record=reviewRecordsByUid.get(el.dataset.reviewUid);
+  const value=getReview(record);
+  if(el.matches('.review-status')) {
+    value.status=normalizeReviewStatus(el.value);
+    el.dataset.state=value.status;
+  } else { value.note=el.value; }
+  reviews[key]=value;
+  persistReviews();
+}
+document.getElementById('tableBody').addEventListener('input',event=>{
+  if(event.target.matches('.review-note')) handleReviewEdit(event);
+});
+document.getElementById('tableBody').addEventListener('change',handleReviewEdit);
+
 function assignUids(list) {
   return list.map((item, index) => ({
     ...item,
@@ -530,6 +635,7 @@ function assignUids(list) {
 
 function initDataset(data) {
   originalRecords = assignUids(data);
+  assignReviewKeys(originalRecords);
   rawRecords = originalRecords.map(r => ({ ...r }));
   selectedUidSet.clear();
   undoStack = [];
@@ -1125,12 +1231,13 @@ function renderTable() {
         <td style="white-space:nowrap;">${escapeHtml(r.tarih)}</td>
         <td style="white-space:nowrap;">${r.il ? `<button type="button" onclick="toggleRowIl('${escapeHtml(r.il)}', event)" style="padding:3px 8px;border-radius:6px;font-size:0.8rem;font-weight:600;border:1px solid ${ilFilter===r.il ? '#1d4ed8' : '#cbd5e1'};background:${ilFilter===r.il ? '#1d4ed8' : '#f8fafc'};color:${ilFilter===r.il ? '#fff' : '#1e293b'};" title="Bu ile göre filtrele / kaldır">${escapeHtml(r.il)}</button>` : '-'}</td>
         <td>${escapeHtml(r.kutuphane)}</td>
+        <td class="review-cell">${renderReviewCell(targets)}</td>
         <td><button class="row-del-btn" onclick="deleteSingleRow('${r._uid}', ${memberParam})" title="Bu kaydı listeden sil">Sil</button></td>
       </tr>
     `;
   }).join('');
 
-  tbody.innerHTML = rowsHtml || `<tr><td colspan="12" style="text-align:center;padding:24px;color:#64748b;">Kayıt bulunamadı.</td></tr>`;
+  tbody.innerHTML = rowsHtml || `<tr><td colspan="13" style="text-align:center;padding:24px;color:#64748b;">Kayıt bulunamadı.</td></tr>`;
 
   document.getElementById('selectAllPage').checked = allPageSelected;
   document.getElementById('pageInfo').textContent =
@@ -1160,7 +1267,9 @@ function exportExcel() {
     'Dewey': r.dewey,
     'Dewey Uyumsuzluğu': r.deweyMismatch ? 'Uyumsuz' : (r.count > 1 && r.isbnClean ? 'Tutarlı' : ''),
     'Tekrardaki Dewey Değerleri': r.deweyConflictText || '',
-    'Şubesinden/Kütüphanesinden geliyor': r.kutuphane
+    'Şubesinden/Kütüphanesinden geliyor': r.kutuphane,
+    'Talep Değerlendirme': REVIEW_OPTIONS.find(([key])=>key===getReview(r).status)[1],
+    'Talep/Katalog Notu': getReview(r).note
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
@@ -1189,7 +1298,9 @@ document.getElementById('fileInput').addEventListener('change', e => {
       baski: String(row['Baskı'] ?? '').trim(),
       yil: String(row['Yıl'] ?? '').trim().replace(/\.+$/g, '').trim(),
       dewey: String(row['Dewey'] ?? '').trim(),
-      kutuphane: String(row['Şubesinden/Kütüphanesinden geliyor'] ?? '').trim()
+      kutuphane: String(row['Şubesinden/Kütüphanesinden geliyor'] ?? '').trim(),
+      _importReviewStatus: row['Talep Değerlendirme'] ?? row['Talep Değerlendirme / Not'],
+      _importReviewNote: row['Talep/Katalog Notu'] ?? row['Talep / Katalog Notu']
     }));
     initDataset(mapped);
   };

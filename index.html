@@ -373,6 +373,13 @@
     border: 1px solid #bfdbfe;
     transition: all 0.15s;
   }
+  .isbn-copy-btn {
+    padding:5px 6px; margin-left:5px; vertical-align:middle;
+    border:1px solid #cbd5e1; border-radius:6px; color:#475569;
+    background:#fff; display:inline-flex; align-items:center; justify-content:center;
+  }
+  .isbn-copy-btn:hover:not(:disabled) { background:#eff6ff; color:#1d4ed8; border-color:#93c5fd; }
+  .isbn-copy-btn[data-copied="true"] { color:#047857; border-color:#a7f3d0; background:#ecfdf5; }
   .isbn-link:hover {
     background: var(--primary);
     color: #fff;
@@ -716,6 +723,49 @@ function formatDewey(val) {
   }).join('');
 }
 
+const ISBN_COPY_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+const ISBN_COPIED_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
+async function copyIsbnToClipboard(button) {
+  const value = button.dataset.isbn;
+  if (!value) return;
+  let copied = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(value);
+      copied = true;
+    }
+  } catch (error) { /* Use legacy fallback if available. */ }
+  if (!copied) {
+    const area = document.createElement('textarea');
+    area.value = value;
+    area.style.cssText = 'position:fixed;left:-9999px;top:0;';
+    area.setAttribute('readonly','');
+    document.body.appendChild(area);
+    area.select();
+    try { copied = document.execCommand('copy'); } catch (error) { copied = false; }
+    finally { area.remove(); if (button.isConnected) button.focus(); }
+  }
+  if (!copied) {
+    window.prompt('Otomatik kopyalama yapılamadı. Numarayı elle kopyalayın:', value);
+    return;
+  }
+  if (!button.isConnected) return;
+  button.dataset.copied = 'true';
+  button.innerHTML = ISBN_COPIED_ICON;
+  button.title = 'Kopyalandı';
+  button.setAttribute('aria-label','Kopyalandı: '+value);
+  clearTimeout(button._copyTimer);
+  button._copyTimer = setTimeout(() => {
+    delete button.dataset.copied;
+    button.innerHTML = ISBN_COPY_ICON;
+    button.title = 'ISBN / ISSN / ISMN kopyala';
+    button.setAttribute('aria-label','Numarayı kopyala: '+value);
+  },1500);
+}
+document.getElementById('tableBody').addEventListener('click', event => {
+  const button = event.target.closest('.isbn-copy-btn');
+  if (button) { event.preventDefault(); copyIsbnToClipboard(button); }
+});
 function buildKohaUrl(isbn) {
   const clean = encodeURIComponent(isbn.trim());
   return `https://personel.ekutuphane.gov.tr/cgi-bin/koha/catalogue/dev_vtsearch_2.pl?isbn=${clean}&isbn_op=esit&issn=&issn_op=esit&itemtype=&title=&title_op=esit&author=&author_op=esit&publicationyear=&editionstatement=&biblionumber=&op=search&fiyat=&demirbas_no=&no=&searchid=&ara=`;
@@ -1247,7 +1297,7 @@ function renderTable() {
 
     const countLabel = r.isbnClean ? `${r.count}x` : '-';
     const isbnCell = r.isbnClean
-      ? `<a class="isbn-link" href="${buildKohaUrl(r.isbnClean)}" target="_blank" rel="noopener noreferrer" title="Koha'da yeni sekmede ara">${escapeHtml(r.isbnClean)} ↗</a>${(!groupMode && r.count > 1) ? `<button class="group-sel-btn" onclick="selectIsbnGroup('${escapeHtml(r.isbnClean)}')" title="Bu ISBN'e ait tüm kayıtları seç">Grubu Seç</button>` : ''}`
+      ? `<a class="isbn-link" href="${buildKohaUrl(r.isbnClean)}" target="_blank" rel="noopener noreferrer" title="Koha'da yeni sekmede ara">${escapeHtml(r.isbnClean)} ↗</a><button type="button" class="isbn-copy-btn" data-isbn="${escapeHtml(r.isbnClean)}" title="ISBN / ISSN / ISMN kopyala" aria-label="Numarayı kopyala: ${escapeHtml(r.isbnClean)}">${ISBN_COPY_ICON}</button>${(!groupMode && r.count > 1) ? `<button class="group-sel-btn" onclick="selectIsbnGroup('${escapeHtml(r.isbnClean)}')" title="Bu ISBN'e ait tüm kayıtları seç">Grubu Seç</button>` : ''}`
       : `<span class="isbn-empty">ISBN Yok</span>`;
 
     const memberParam = r.memberUids ? JSON.stringify(r.memberUids).replace(/"/g, '&quot;') : 'null';

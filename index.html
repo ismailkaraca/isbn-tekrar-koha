@@ -245,6 +245,10 @@
   tbody tr:hover {
     background: #f8fafc;
   }
+  tbody tr.repeat-group-even { background: #ffffff; }
+  tbody tr.repeat-group-odd { background: #eaf2fc; }
+  tbody tr.repeat-group-even:hover { background: #f1f5f9; }
+  tbody tr.repeat-group-odd:hover { background: #dceafb; }
   tbody tr.selected-row {
     background: #fef2f2 !important;
   }
@@ -1302,6 +1306,14 @@ function renderTable() {
 
   let allPageSelected = slice.length > 0;
   let prevIsbn = null;
+  // Assign one background per repeated ISBN across the complete filtered list,
+  // rather than restarting the stripes on each page or each row.
+  const repeatGroupColors = new Map();
+  filteredRecords.forEach(record => {
+    if (record.isbnClean && record.count > 1 && !repeatGroupColors.has(record.isbnClean)) {
+      repeatGroupColors.set(record.isbnClean, repeatGroupColors.size % 2);
+    }
+  });
   const selectedCountsByIsbn = new Map();
   processedRecords.forEach(record => {
     if (record.isbnClean && selectedUidSet.has(record._uid)) {
@@ -1312,6 +1324,9 @@ function renderTable() {
   const rowsHtml = slice.map((r, idx) => {
     const isGroupStart = idx > 0 && r.isbnClean !== prevIsbn && r.count > 1;
     prevIsbn = r.isbnClean;
+    const repeatGroupClass = repeatGroupColors.has(r.isbnClean)
+      ? (repeatGroupColors.get(r.isbnClean) === 0 ? 'repeat-group-even' : 'repeat-group-odd')
+      : '';
 
     const targets = r.memberUids && r.memberUids.length ? r.memberUids : [r._uid];
     const isChecked = targets.every(id => selectedUidSet.has(id));
@@ -1329,7 +1344,7 @@ function renderTable() {
     const memberParam = r.memberUids ? JSON.stringify(r.memberUids).replace(/"/g, '&quot;') : 'null';
 
     return `
-      <tr class="${isGroupStart ? 'group-start' : ''} ${isChecked ? 'selected-row' : ''}">
+      <tr class="${repeatGroupClass} ${isGroupStart ? 'group-start' : ''} ${isChecked ? 'selected-row' : ''}">
         <td><input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleRowSelection('${r._uid}', this.checked, ${memberParam})"></td>
         <td><div class="rep-cell">${(!groupMode && r.count > 1) ? `<button type="button" class="rep-sel-all-btn" onclick="selectRecordRepeats('${escapeHtml(r.isbnClean)}')" title="Bu kaydın (${escapeHtml(r.isbnClean)}) tüm tekrarlarını seç">Tüm Tekrarları Seç</button>` : ''}<span class="badge ${badgeClass}">${countLabel}</span></div></td>
         <td style="white-space:nowrap;">${isbnCell}</td>

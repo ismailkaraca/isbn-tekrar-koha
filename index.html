@@ -412,6 +412,11 @@
     border-radius: 6px;
     margin-left: 6px;
   }
+  .group-delete-btn {
+    margin-left:5px; padding:4px 8px; font-size:.78rem; font-weight:600;
+    color:#fff; background:var(--danger); border:1px solid var(--danger); border-radius:6px;
+  }
+  .group-delete-btn:hover:not(:disabled) { background:var(--danger-hover); border-color:var(--danger-hover); color:#fff; }
   .group-sel-btn:hover {
     background: #1d4ed8;
     color: #fff;
@@ -1062,6 +1067,22 @@ function toggleSelectPage(checked) {
   renderTable();
 }
 
+function deleteIsbnGroup(isbn) {
+  if (!isbn) return;
+  const group = processedRecords.filter(r => r.isbnClean === isbn);
+  if (group.length < 2 || !group.every(r => selectedUidSet.has(r._uid))) return;
+  if (!confirm(isbn + ' numaralı gruba ait ' + group.length + ' kayıt listeden silinsin mi? Bu işlem Koha kayıtlarını silmez.')) return;
+  deleteSingleRow(group[0]._uid, group.map(r => r._uid));
+}
+
+document.getElementById('tableBody').addEventListener('click', event => {
+  const button = event.target.closest('.group-sel-btn, .group-delete-btn');
+  if (!button) return;
+  event.preventDefault();
+  if (button.classList.contains('group-delete-btn')) deleteIsbnGroup(button.dataset.isbn);
+  else selectIsbnGroup(button.dataset.isbn);
+});
+
 function selectIsbnGroup(isbn) {
   if (!isbn) return;
   processedRecords.forEach(r => {
@@ -1282,6 +1303,12 @@ function renderTable() {
 
   let allPageSelected = slice.length > 0;
   let prevIsbn = null;
+  const selectedCountsByIsbn = new Map();
+  processedRecords.forEach(record => {
+    if (record.isbnClean && selectedUidSet.has(record._uid)) {
+      selectedCountsByIsbn.set(record.isbnClean, (selectedCountsByIsbn.get(record.isbnClean) || 0) + 1);
+    }
+  });
 
   const rowsHtml = slice.map((r, idx) => {
     const isGroupStart = idx > 0 && r.isbnClean !== prevIsbn && r.count > 1;
@@ -1297,7 +1324,7 @@ function renderTable() {
 
     const countLabel = r.isbnClean ? `${r.count}x` : '-';
     const isbnCell = r.isbnClean
-      ? `<a class="isbn-link" href="${buildKohaUrl(r.isbnClean)}" target="_blank" rel="noopener noreferrer" title="Koha'da yeni sekmede ara">${escapeHtml(r.isbnClean)} ↗</a><button type="button" class="isbn-copy-btn" data-isbn="${escapeHtml(r.isbnClean)}" title="ISBN / ISSN / ISMN kopyala" aria-label="Numarayı kopyala: ${escapeHtml(r.isbnClean)}">${ISBN_COPY_ICON}</button>${(!groupMode && r.count > 1) ? `<button class="group-sel-btn" onclick="selectIsbnGroup('${escapeHtml(r.isbnClean)}')" title="Bu ISBN'e ait tüm kayıtları seç">Grubu Seç</button>` : ''}`
+      ? `<a class="isbn-link" href="${buildKohaUrl(r.isbnClean)}" target="_blank" rel="noopener noreferrer" title="Koha'da yeni sekmede ara">${escapeHtml(r.isbnClean)} ↗</a><button type="button" class="isbn-copy-btn" data-isbn="${escapeHtml(r.isbnClean)}" title="ISBN / ISSN / ISMN kopyala" aria-label="Numarayı kopyala: ${escapeHtml(r.isbnClean)}">${ISBN_COPY_ICON}</button>${(!groupMode && r.count > 1) ? `<button type="button" class="group-sel-btn" data-isbn="${escapeHtml(r.isbnClean)}" title="Bu ISBN'e ait tüm kayıtları seç">Grubu Seç</button>${selectedCountsByIsbn.get(r.isbnClean) === r.count ? `<button type="button" class="group-delete-btn" data-isbn="${escapeHtml(r.isbnClean)}" title="Yalnızca bu ISBN grubunu listeden sil">Grubu Sil</button>` : ''}` : ''}`
       : `<span class="isbn-empty">ISBN Yok</span>`;
 
     const memberParam = r.memberUids ? JSON.stringify(r.memberUids).replace(/"/g, '&quot;') : 'null';

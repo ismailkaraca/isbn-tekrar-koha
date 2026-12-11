@@ -1071,7 +1071,6 @@ function deleteIsbnGroup(isbn) {
   if (!isbn) return;
   const group = processedRecords.filter(r => r.isbnClean === isbn);
   if (group.length < 2 || !group.every(r => selectedUidSet.has(r._uid))) return;
-  if (!confirm(isbn + ' numaralı gruba ait ' + group.length + ' kayıt listeden silinsin mi? Bu işlem Koha kayıtlarını silmez.')) return;
   deleteSingleRow(group[0]._uid, group.map(r => r._uid));
 }
 

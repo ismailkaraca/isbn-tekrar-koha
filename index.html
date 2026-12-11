@@ -413,7 +413,7 @@
     margin-left: 6px;
   }
   .group-delete-btn {
-    margin-left:5px; padding:4px 8px; font-size:.78rem; font-weight:600;
+    margin-left:6px; padding:4px 8px; font-size:.78rem; font-weight:600;
     color:#fff; background:var(--danger); border:1px solid var(--danger); border-radius:6px;
   }
   .group-delete-btn:hover:not(:disabled) { background:var(--danger-hover); border-color:var(--danger-hover); color:#fff; }
@@ -1323,7 +1323,7 @@ function renderTable() {
 
     const countLabel = r.isbnClean ? `${r.count}x` : '-';
     const isbnCell = r.isbnClean
-      ? `<a class="isbn-link" href="${buildKohaUrl(r.isbnClean)}" target="_blank" rel="noopener noreferrer" title="Koha'da yeni sekmede ara">${escapeHtml(r.isbnClean)} ↗</a><button type="button" class="isbn-copy-btn" data-isbn="${escapeHtml(r.isbnClean)}" title="ISBN / ISSN / ISMN kopyala" aria-label="Numarayı kopyala: ${escapeHtml(r.isbnClean)}">${ISBN_COPY_ICON}</button>${(!groupMode && r.count > 1) ? `<button type="button" class="group-sel-btn" data-isbn="${escapeHtml(r.isbnClean)}" title="Bu ISBN'e ait tüm kayıtları seç">Grubu Seç</button>${selectedCountsByIsbn.get(r.isbnClean) === r.count ? `<button type="button" class="group-delete-btn" data-isbn="${escapeHtml(r.isbnClean)}" title="Yalnızca bu ISBN grubunu listeden sil">Grubu Sil</button>` : ''}` : ''}`
+      ? `<a class="isbn-link" href="${buildKohaUrl(r.isbnClean)}" target="_blank" rel="noopener noreferrer" title="Koha'da yeni sekmede ara">${escapeHtml(r.isbnClean)} ↗</a><button type="button" class="isbn-copy-btn" data-isbn="${escapeHtml(r.isbnClean)}" title="ISBN / ISSN / ISMN kopyala" aria-label="Numarayı kopyala: ${escapeHtml(r.isbnClean)}">${ISBN_COPY_ICON}</button>${(!groupMode && r.count > 1) ? `<button type="button" class="${selectedCountsByIsbn.get(r.isbnClean) === r.count ? 'group-delete-btn' : 'group-sel-btn'}" data-isbn="${escapeHtml(r.isbnClean)}" title="${selectedCountsByIsbn.get(r.isbnClean) === r.count ? 'Yalnızca bu ISBN grubunu listeden sil' : 'Bu ISBN grubundaki tüm kayıtları seç'}">${selectedCountsByIsbn.get(r.isbnClean) === r.count ? 'Grubu Sil' : 'Grubu Seç'}</button>` : ''}`
       : `<span class="isbn-empty">ISBN Yok</span>`;
 
     const memberParam = r.memberUids ? JSON.stringify(r.memberUids).replace(/"/g, '&quot;') : 'null';

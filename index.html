@@ -483,6 +483,7 @@
       <button id="btnUnique" onclick="setFilter('unique')">Tekil Kayıtlar (1)</button>
       <button id="btnDeweyMismatch" onclick="setFilter('dewey_mismatch')" title="Aynı ISBN'e sahip tekrar kayıtlar arasında farklı Dewey numaraları olanları listeler">Dewey Uyumsuz (0)</button>
       <button id="btnYearMismatch" onclick="setFilter('year_mismatch')" title="Aynı ISBN'e sahip tekrar kayıtlar arasında farklı yıl bilgisi olanları listeler (sonundaki nokta fark sayılmaz)">Yıl Uyumsuz (0)</button>
+      <button id="btnEditionMismatch" onclick="setFilter('edition_mismatch')" title="Aynı ISBN'deki farklı baskı bilgilerini listeler">Baskı Uyumsuz (0)</button>
       <button id="btnGroup" onclick="toggleGroupMode()">Gruplu Görünüm: Kapalı</button>
     </div>
   </div>
@@ -703,6 +704,21 @@ function extractIl(kutuphane) {
   return first + low.slice(1);
 }
 
+function normalizeEditionForCompare(value) {
+  let v = String(value ?? '').normalize('NFC').toLocaleLowerCase('tr-TR').trim().replace(/\s+/g, ' ');
+  if (!v) return '';
+  const ordinals = {'birinci':'1','ikinci':'2','üçüncü':'3','dördüncü':'4','beşinci':'5','altıncı':'6','yedinci':'7','sekizinci':'8','dokuzuncu':'9','onuncu':'10'};
+  v = v.replace(/^(birinci|ikinci|üçüncü|dördüncü|beşinci|altıncı|yedinci|sekizinci|dokuzuncu|onuncu)(?=\s)/, x => ordinals[x]);
+  const m = v.match(/^(\d{1,3})\s*\.?\s*(?:baskı|basım|bsk|bs|bas)(?=$|[\s.,:;\/-])[\s.]*([\s\S]*)$/);
+  if (m) {
+    const extra = m[2].replace(/\b(?:19|20)\d{2}\b/g,'')
+      .replace(/(?:^|\s|[.,:;\/-])(?:ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık)(?=$|\s|[.,:;\/-])/g,' ')
+      .replace(/[\s.,:;\/-]+/g,' ').trim();
+    return 'edition:' + Number(m[1]) + (extra ? ':' + extra : '');
+  }
+  return v.replace(/[\s.]+$/g,'');
+}
+
 function normalizeYearForCompare(val) {
   return String(val ?? '')
     .trim()
@@ -836,6 +852,22 @@ function processData() {
     isbnDeweyBuckets.get(k).push(r);
   });
 
+  const editionMismatchByIsbn = new Map();
+  isbnDeweyBuckets.forEach((items, k) => {
+    if (items.length <= 1) return;
+    const distinct = new Set(items.map(x => normalizeEditionForCompare(x.baski)));
+    if (distinct.size <= 1) return;
+    const details = items.map(x => {
+      const edition = String(x.baski ?? '').trim() || '(Boş)';
+      const city = extractIl(x.kutuphane) || x.kutuphane || '';
+      return edition + (city ? ' [' + city + ']' : '');
+    });
+    editionMismatchByIsbn.set(k, {count:items.length, details:[...new Set(details)]});
+  });
+  const btnEm = document.getElementById('btnEditionMismatch');
+  const editionRowTotal = Array.from(editionMismatchByIsbn.values()).reduce((acc,m)=>acc+m.count,0);
+  btnEm.textContent = 'Baskı Uyumsuz (' + editionMismatchByIsbn.size + ' ISBN / ' + editionRowTotal + ' kayıt)';
+
   const yearMismatchByIsbn = new Map();
   isbnDeweyBuckets.forEach((items, k) => {
     if (items.length <= 1) return;
@@ -895,6 +927,9 @@ function processData() {
     const ym = k ? yearMismatchByIsbn.get(k) : null;
     const yearMismatch = Boolean(ym);
     const yearConflictText = ym ? ym.details.join(' • ') : '';
+    const em = k ? editionMismatchByIsbn.get(k) : null;
+    const editionMismatch = Boolean(em);
+    const editionConflictText = em ? em.details.join(' • ') : '';
     const isRep = Boolean(k && count > 1);
     const deweyConsistentRank = isRep ? (!deweyMismatch ? 2 : 1) : 0;
     return {
@@ -907,6 +942,8 @@ function processData() {
       deweyConflictText,
       yearMismatch,
       yearConflictText,
+      editionMismatch,
+      editionConflictText,
       deweyConsistentRank,
       count,
       origIdx: idx
@@ -936,7 +973,7 @@ function processData() {
         baskilar: [r.baski],
         yillar: [r.yil],
         deweyler: [r.dewey], deweyRaws: [r.deweyRaw || r.dewey],
-        deweyMismatch: Boolean(r.deweyMismatch), deweyConflictText: r.deweyConflictText || '', yearMismatch: Boolean(r.yearMismatch), yearConflictText: r.yearConflictText || '', deweyConsistentRank: Number(r.deweyConsistentRank) || 0,
+        deweyMismatch: Boolean(r.deweyMismatch), deweyConflictText: r.deweyConflictText || '', yearMismatch: Boolean(r.yearMismatch), yearConflictText: r.yearConflictText || '', editionMismatch: Boolean(r.editionMismatch), editionConflictText: r.editionConflictText || '', deweyConsistentRank: Number(r.deweyConsistentRank) || 0,
         tarihler: [r.tarih],
         iller: [r.il],
         kutuphaneler: [r.kutuphane]
@@ -965,7 +1002,7 @@ function processData() {
     baski: g.baskilar.filter(Boolean).join(', '),
     yil: g.yillar.filter(Boolean).join(', '),
     dewey: g.deweyler.filter(Boolean).join(', '), deweyRaw: g.deweyRaws.filter(Boolean).join(', '),
-    deweyMismatch: Boolean(g.deweyMismatch), deweyConflictText: g.deweyConflictText || '', yearMismatch: Boolean(g.yearMismatch), yearConflictText: g.yearConflictText || '', deweyConsistentRank: Number(g.deweyConsistentRank) || 0,
+    deweyMismatch: Boolean(g.deweyMismatch), deweyConflictText: g.deweyConflictText || '', yearMismatch: Boolean(g.yearMismatch), yearConflictText: g.yearConflictText || '', editionMismatch: Boolean(g.editionMismatch), editionConflictText: g.editionConflictText || '', deweyConsistentRank: Number(g.deweyConsistentRank) || 0,
     tarih: g.tarihler.filter(Boolean).join(', '),
     il: g.iller.filter(Boolean).join(', '),
     kutuphane: g.kutuphaneler.filter(Boolean).join(' | ')
@@ -1178,6 +1215,7 @@ function setFilter(mode) {
   if (bdm) bdm.classList.toggle('active', mode === 'dewey_mismatch');
   const bym = document.getElementById('btnYearMismatch');
   if (bym) bym.classList.toggle('active', mode === 'year_mismatch');
+  document.getElementById('btnEditionMismatch').classList.toggle('active', mode === 'edition_mismatch');
   currentPage = 1;
   applyFilters();
 }
@@ -1264,6 +1302,7 @@ function applyFilters() {
     if (filterMode === 'unique' && r.count !== 1) return false;
     if (filterMode === 'dewey_mismatch' && !r.deweyMismatch) return false;
     if (filterMode === 'year_mismatch' && !r.yearMismatch) return false;
+    if (filterMode === 'edition_mismatch' && !r.editionMismatch) return false;
     if (ilFilter) {
       const matchCity = (r.il === ilFilter) || (r.il && r.il.split(',').map(x => x.trim()).includes(ilFilter));
       const matchSharedDup = r.isbnClean && r.count > 1 && sharedDupIsbns.has(r.isbnClean);
@@ -1346,7 +1385,7 @@ function renderTable() {
         <td style="white-space:nowrap;">${isbnCell}</td>
         <td>${escapeHtml(r.id)}</td>
         <td><strong>${escapeHtml(r.ad)}</strong></td>
-        <td>${escapeHtml(r.baski)}</td>
+        <td><div class="year-cell-wrap"><span>${escapeHtml(r.baski)}</span>${r.editionMismatch ? `<span class="year-mismatch-badge" title="Aynı ISBN grubundaki baskı bilgileri farklı">⚠ Baskı Uyumsuz</span><span class="year-conflict-list">${escapeHtml(r.editionConflictText)}</span>` : ''}</div></td>
         <td><div class="year-cell-wrap"><span>${escapeHtml(r.yil)}</span>${r.yearMismatch ? `<span class="year-mismatch-badge" title="Aynı ISBN'e sahip tekrar kayıtlar arasında farklı yıl bilgisi var (sonundaki nokta fark sayılmaz)">⚠ Yıl Farklı</span><span class="year-conflict-list">${escapeHtml(r.yearConflictText)}</span>` : ''}</div></td>
         <td><div class="dewey-cell-wrap"><span>${escapeHtml(r.dewey)}</span>${r.deweyMismatch ? `<span class="dewey-mismatch-badge" title="Aynı ISBN'e sahip tekrar kayıtlar arasında farklı Dewey numaraları var">⚠ Dewey Uyumsuz</span><span class="dewey-conflict-list">${escapeHtml(r.deweyConflictText)}</span>` : (r.count > 1 && r.isbnClean ? `<span class="dewey-ok-badge">✓ Dewey Tutarlı</span>` : '')}</div></td>
         <td style="white-space:nowrap;">${escapeHtml(r.tarih)}</td>
@@ -1382,6 +1421,8 @@ function exportExcel() {
     'Tarih': r.tarih,
     'İl': r.il,
     'Baskı': r.baski,
+    'Baskı Uyumsuzluğu': r.editionMismatch ? 'Uyumsuz' : '',
+    'Tekrardaki Baskı Değerleri': r.editionConflictText || '',
     'Yıl': r.yil,
     'Yıl Farklılığı': r.yearMismatch ? 'Farklı' : '',
     'Tekrardaki Yıl Değerleri': r.yearConflictText || '',

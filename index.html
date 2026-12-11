@@ -681,6 +681,8 @@ function assignUids(list) {
 function initDataset(data) {
   originalRecords = assignUids(data);
   assignReviewKeys(originalRecords);
+  sortField = 'count';
+  sortDir = 'desc';
   rawRecords = originalRecords.map(r => ({ ...r }));
   selectedUidSet.clear();
   undoStack = [];
@@ -913,7 +915,6 @@ function processData() {
   populateIlDropdown(enriched);
 
   enriched.sort((a, b) => {
-    if (b.deweyConsistentRank !== a.deweyConsistentRank) return b.deweyConsistentRank - a.deweyConsistentRank;
     if (b.count !== a.count) return b.count - a.count;
     if (a.isbnClean !== b.isbnClean) return a.isbnClean.localeCompare(b.isbnClean, 'tr');
     return a.origIdx - b.origIdx;
@@ -1280,11 +1281,6 @@ function applyFilters() {
   });
 
   filteredRecords.sort((a, b) => {
-    if (sortField === 'count' && sortDir === 'desc') {
-      if ((b.deweyConsistentRank || 0) !== (a.deweyConsistentRank || 0)) {
-        return (b.deweyConsistentRank || 0) - (a.deweyConsistentRank || 0);
-      }
-    }
     const cmp = compareValues(a, b, sortField);
     if (cmp !== 0) return sortDir === 'asc' ? cmp : -cmp;
     if (a.isbnClean !== b.isbnClean) return a.isbnClean.localeCompare(b.isbnClean, 'tr');
